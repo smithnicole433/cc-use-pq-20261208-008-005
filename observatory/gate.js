@@ -7,6 +7,7 @@ export const limits={
   searchMs:1500,
   routeMs:3000,
   slotsMs:3000,
+  journeyMs:3000,
   homeTransfer:600000,
   blockingMs:1300,
   cls:0.5,
@@ -54,14 +55,19 @@ export function checkFeatureBoundary(sample,manifest,actions) {
       throw new Error('功能脚本边界不符 '+action);
     }
     for(const name of observed) loaded.add(name);
-    if(action==='route'&&!sample.requests.some(request=>request.path==='/data/graph'&&request.status===200)) {
-      throw new Error('路线数据未实际加载');
-    }
-    if(action==='slots'&&!sample.requests.some(request=>request.path.startsWith('/data/windows/')&&request.status===200)) {
-      throw new Error('时段数据未实际加载');
-    }
   }
-  for(const action of ['route','slots'].filter(action=>!actions.includes(action))) {
+  if(actions.includes('route')||actions.includes('journey')) {
+    const graphRequests=sample.requests.filter(request=>request.path==='/data/graph'&&request.status===200);
+    if(!graphRequests.length) throw new Error('路线数据未实际加载');
+    if(graphRequests.length>1) throw new Error('路线图数据重复加载');
+  }
+  if(actions.includes('slots')&&!sample.requests.some(request=>request.path.startsWith('/data/windows/')&&request.status===200)) {
+    throw new Error('时段数据未实际加载');
+  }
+  if(actions.includes('journey')&&!sample.requests.some(request=>request.path==='/data/windows'&&request.status===200)) {
+    throw new Error('行程时段数据未实际加载');
+  }
+  for(const action of ['route','slots','journey'].filter(action=>!actions.includes(action))) {
     if(trace.groups[action].scriptNames.length||trace.groups[action].dataBytes) throw new Error('非选择功能出现请求');
   }
   const unexpected=sample.requests.filter(request=>![200,204].includes(request.status));

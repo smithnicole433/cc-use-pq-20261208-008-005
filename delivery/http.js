@@ -94,6 +94,11 @@ export async function openGuide(directory,options={}) {
         sendJson(response,200,community.graph);
         return;
       }
+      if(url.pathname==='/data/windows') {
+        if(delays.windows) await sleep(delays.windows);
+        sendJson(response,200,community.windows);
+        return;
+      }
       if(url.pathname.startsWith('/data/windows/')) {
         const service=services.get(decodeURIComponent(url.pathname.slice('/data/windows/'.length)));
         if(!service) {

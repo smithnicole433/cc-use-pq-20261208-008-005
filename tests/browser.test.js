@@ -15,6 +15,10 @@ const cases=[
   {name:'route-and-slot',service:'care',actions:['route','slots'],mode:'stepfree',people:2},
   {name:'meal-only',service:'canteen',actions:['slots'],minutes:620,people:12,width:390,height:844,textScale:1.4},
   {name:'blocked-route',service:'care',actions:['route'],closedEdges:['edge-8'],mode:'stepfree',graphDelay:90},
+  {name:'errand-run',service:'canteen',actions:['journey'],minutes:630,mode:'walk',
+    journey:{order:'suggest',stops:[
+      {service:'help',stayMinutes:20},{service:'canteen',stayMinutes:30},{service:'exercise',stayMinutes:40},
+    ]}},
 ];
 before(async()=>{
   directory=await fs.mkdtemp(path.join(os.tmpdir(),'guide-browser-'));
@@ -29,9 +33,9 @@ test('real Chromium verifies feature-specific loading, route success and blocked
   assert.deepEqual(report.results.map(item=>item.assets.layout),['eager','lazy']);
   assert.ok(report.comparison.initialGzipDelta<0);
   const [whole,split]=report.evidence;
-  assert.equal(whole.samples.length,3);
-  assert.equal(split.samples.length,3);
-  const [normal,meal,blocked]=split.samples;
+  assert.equal(whole.samples.length,4);
+  assert.equal(split.samples.length,4);
+  const [normal,meal,blocked,errand]=split.samples;
   assert.equal(normal.observed.route.status,'reachable');
   assert.ok(normal.observed.route.path.includes('lift2'));
   assert.ok(!normal.observed.route.path.includes('stairs2'));
@@ -50,6 +54,23 @@ test('real Chromium verifies feature-specific loading, route success and blocked
   assert.equal(blocked.observed.slots,null);
   assert.ok(!blocked.trace.resources.some(item=>item.name===split.manifest.features.slots));
   assert.ok(blocked.trace.segments.find(item=>item.phase==='route').duration>=80);
+  assert.equal(errand.observed.route,null);
+  assert.equal(errand.observed.journey.status,'ok');
+  assert.deepEqual(errand.observed.journey.order,['help','canteen','exercise']);
+  assert.equal(errand.observed.journey.finish,52800);
+  assert.deepEqual(errand.observed.journey.legs.map(leg=>leg.path),[
+    ['gate','lobby','hall','desk'],
+    ['desk','hall','meal'],
+    ['meal','hall','lift1','lift2','upper','therapy'],
+  ]);
+  assert.deepEqual(errand.observed.journey.legs.map(leg=>leg.window),['desk-am','lunch-a','therapy-pm']);
+  assert.equal(errand.observed.journey.adjusted.stayMinutes,25);
+  assert.equal(errand.observed.journey.adjusted.finish,52800);
+  assert.ok(errand.trace.groups.journey.scriptNames.includes(split.manifest.features.journey));
+  assert.ok(!errand.trace.groups.home.scriptNames.includes(split.manifest.features.journey));
+  assert.ok(!errand.trace.groups.route.scriptNames.length);
+  assert.equal(errand.requests.filter(item=>item.path==='/data/graph').length,1);
+  assert.equal(errand.requests.filter(item=>item.path==='/data/windows').length,1);
   for(const [index,sample] of split.samples.entries()) {
     assert.deepEqual(sample.observed,whole.samples[index].observed);
     assert.equal(sample.identity,split.manifest.identity);
@@ -133,6 +154,57 @@ test('actual resident can change filters and choose a new service, route mode, a
     await page.locator('#refresh-slots').click();
     assert.equal(await page.locator('#slot-result').getAttribute('data-selected'),'');
     assert.equal(await page.locator('[data-choose="lunch-a"]').isDisabled(),true);
+    await page.close();
+  } finally {
+    await browser.close();
+    await server.stop();
+  }
+});
+
+test('resident plans a multi-stop itinerary, reorders stops and edits a stay',async()=>{
+  const build=path.join(directory,'journey-manual');
+  await compileGuide(build);
+  const server=await openGuide(build);
+  const browser=await startChromium();
+  try {
+    const page=await browser.newPage({viewport:{width:1100,height:800}});
+    await page.goto(server.url);
+    await page.waitForFunction(()=>document.body.dataset.ready==='true');
+    assert.equal(await page.locator('#journey-view').isVisible(),true);
+    await page.locator('#journey-view').click();
+    await page.waitForFunction(()=>document.querySelector('#feature-panel').dataset.ready==='true'&&
+      document.querySelector('[data-feature="journey"]')!==null);
+    assert.equal(await page.locator('#plan-itinerary').isDisabled(),true);
+    await page.locator('[data-pick="help"]').check();
+    await page.locator('[data-pick="canteen"]').check();
+    await page.locator('[data-pick="exercise"]').check();
+    await page.locator('[data-stay-for="help"]').fill('20');
+    await page.locator('#journey-clock').fill('10:30');
+    await page.locator('#journey-order').selectOption('suggest');
+    await page.locator('#plan-itinerary').click();
+    const result=page.locator('#itinerary-result');
+    assert.equal(await result.getAttribute('data-status'),'ok');
+    assert.equal(await result.getAttribute('data-order'),'help,canteen,exercise');
+    assert.equal(await result.getAttribute('data-finish'),'52200');
+    assert.equal(await page.locator('[data-leg]').count(),3);
+    assert.equal(await page.locator('[data-leg="2"]').getAttribute('data-window'),'lunch-a');
+    await page.locator('[data-stay-for="exercise"]').fill('50');
+    assert.equal(await result.getAttribute('data-status'),'ok');
+    assert.equal(await result.getAttribute('data-finish'),'53400');
+    await page.locator('#journey-order').selectOption('fixed');
+    assert.equal(await result.getAttribute('data-order'),'help,canteen,exercise');
+    await page.locator('[data-move="up"][data-id="exercise"]').click();
+    assert.equal(await result.getAttribute('data-order'),'help,exercise,canteen');
+    assert.equal(await result.getAttribute('data-status'),'conflict');
+    assert.equal(await result.getAttribute('data-conflict'),'closed');
+    await page.locator('[data-pick="exercise"]').uncheck();
+    assert.equal(await result.getAttribute('data-status'),'ok');
+    assert.equal(await result.getAttribute('data-order'),'help,canteen');
+    await page.locator('[data-pick="canteen"]').uncheck();
+    assert.equal(await result.getAttribute('data-status'),'');
+    assert.equal(await page.locator('#plan-itinerary').isDisabled(),true);
+    await page.locator('#journey-view').click();
+    assert.equal(await page.locator('#feature-panel').isVisible(),false);
     await page.close();
   } finally {
     await browser.close();

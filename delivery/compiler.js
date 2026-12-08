@@ -66,7 +66,7 @@ export function featureAssets(manifest,feature) {
 export function checkManifest(manifest) {
   if(manifest.schema!==1||!['lazy','eager'].includes(manifest.layout)||
       !manifest.assets||!Object.hasOwn(manifest.assets,manifest.entrance)||
-      !manifest.features||!['route','slots'].every(name=>Object.hasOwn(manifest.features,name))) {
+      !manifest.features||!['route','slots','journey'].every(name=>Object.hasOwn(manifest.features,name))) {
     throw new Error('无效构建清单');
   }
   for(const [name,asset] of Object.entries(manifest.assets)) {
@@ -87,7 +87,7 @@ export function checkManifest(manifest) {
       !Object.hasOwn(manifest.assets,'index.html')||!Object.hasOwn(manifest.assets,'guide.css')) {
     throw new Error('缺少页面入口');
   }
-  for(const feature of ['route','slots']) featureAssets(manifest,feature);
+  for(const feature of ['route','slots','journey']) featureAssets(manifest,feature);
   if(manifest.identity!==manifestIdentity(manifest)) throw new Error('清单身份错误');
   return manifest;
 }
@@ -122,8 +122,9 @@ export async function compileGuide(directory,layout='lazy') {
       assets[chunk.fileName]=await fileInfo(scratch,chunk.fileName,chunk.imports,chunk.dynamicImports,sources);
       if(sources.includes('web/features/wayfinding.js')) features.route=chunk.fileName;
       if(sources.includes('web/features/timetable.js')) features.slots=chunk.fileName;
+      if(sources.includes('web/features/itinerary.js')) features.journey=chunk.fileName;
     }
-    if(!entrance||!features.route||!features.slots) throw new Error('功能发布物不完整');
+    if(!entrance||!features.route||!features.slots||!features.journey) throw new Error('功能发布物不完整');
     const html=await fs.readFile(path.join(root,'web/index.html'),'utf8');
     await fs.writeFile(path.join(scratch,'index.html'),html.replace('{{SCRIPT}}','/'+entrance));
     await fs.copyFile(path.join(root,'web/guide.css'),path.join(scratch,'guide.css'));
@@ -164,16 +165,23 @@ export function assetBudget(manifest) {
   const size=names=>[...names].reduce((sum,name)=>sum+manifest.assets[name].gzip,0);
   const route=featureAssets(manifest,'route');
   const slots=featureAssets(manifest,'slots');
+  const journey=featureAssets(manifest,'journey');
+  const features=[route,slots,journey];
+  const deferred=new Set(features.flatMap(set=>[...set]));
+  const shared=new Set([...deferred].filter(name=>features.filter(set=>set.has(name)).length>1));
   return {
     layout:manifest.layout,
     identity:manifest.identity,
     initialGzip:size(initial),
     routeGzip:size(route),
     slotsGzip:size(slots),
-    sharedDeferredGzip:size(new Set([...route].filter(name=>slots.has(name)))),
+    journeyGzip:size(journey),
+    deferredGzip:size(deferred),
+    sharedDeferredGzip:size(shared),
     allScriptGzip:size(unique),
     initial:[...initial],
     route:[...route],
     slots:[...slots],
+    journey:[...journey],
   };
 }

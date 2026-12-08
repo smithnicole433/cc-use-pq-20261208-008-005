@@ -1,4 +1,4 @@
-export const phases=['home','search','route','slots'];
+export const phases=['home','search','route','slots','journey'];
 
 export function observationInit() {
   performance.setResourceTimingBufferSize(10000);

@@ -4,6 +4,7 @@ import {openGuide} from '../delivery/http.js';
 import {listServices,timeLabel} from '../domain/community.js';
 import {makeNetwork,eligibleJourney} from '../domain/journey.js';
 import {availableWindows} from '../domain/appointments.js';
+import {planItinerary} from '../domain/itinerary.js';
 import {observationInit,readObservation,calculateTrace} from './trace.js';
 
 const executable='/ms-playwright/chromium-1194/chrome-linux/chrome';
@@ -101,6 +102,77 @@ async function timetableInteraction(page,spec,community,service,route) {
   return {rows,selected:expected?.id??null};
 }
 
+function expectedLegs(expected) {
+  return expected.legs.map(leg=>({
+    service:leg.service,
+    arrive:leg.arrive===null?'':String(leg.arrive),
+    start:leg.start===null?'':String(leg.start),
+    finish:leg.finish===null?'':String(leg.finish),
+    window:leg.window?leg.window.id:'',
+    conflict:leg.conflict?leg.conflict.kind:'',
+    path:leg.route&&leg.route.status==='reachable'?leg.route.nodes.map(node=>node.id).join(','):'',
+  }));
+}
+
+async function verifyItinerary(page,community,input) {
+  const expected=planItinerary(makeNetwork(community.graph),community.services,community.windows,input);
+  const result=page.locator('#itinerary-result');
+  equal(await result.getAttribute('data-status'),expected.status,'行程状态');
+  equal(await result.getAttribute('data-order'),expected.order.join(','),'行程顺序');
+  equal(await result.getAttribute('data-finish'),expected.finish===null?'':String(expected.finish),'行程完成时刻');
+  equal(await result.getAttribute('data-conflict'),expected.conflict?expected.conflict.kind:'','行程冲突');
+  const legs=await page.locator('[data-leg]').evaluateAll(items=>items.map(item=>({
+    service:item.dataset.service,arrive:item.dataset.arrive,start:item.dataset.start,
+    finish:item.dataset.finish,window:item.dataset.window,conflict:item.dataset.conflict,path:item.dataset.path,
+  })));
+  equal(legs,expectedLegs(expected),'行程分段');
+  const pending=await page.locator('[data-pending]').evaluateAll(items=>items.map(item=>item.dataset.pending));
+  equal(pending,expected.remaining,'行程未安排');
+  return expected;
+}
+
+async function journeyInteraction(page,spec,community) {
+  await openFeature(page,'journey');
+  await page.locator('#journey-day').selectOption(String(spec.day));
+  await page.locator('#journey-clock').fill(timeLabel(spec.minutes));
+  await page.locator('#journey-origin').selectOption(spec.from);
+  await page.locator('#journey-mode').selectOption(spec.mode);
+  await page.locator('#journey-people').fill(String(spec.people));
+  await page.locator('#journey-order').selectOption(spec.journey.order);
+  for(const stop of spec.journey.stops) {
+    await page.locator('[data-pick="'+stop.service+'"]').check();
+    await page.locator('[data-stay-for="'+stop.service+'"]').fill(String(stop.stayMinutes));
+  }
+  await page.locator('#plan-itinerary').click();
+  await visualSettled(page);
+  const input=stops=>({day:spec.day,minutes:spec.minutes,from:spec.from,mode:spec.mode,
+    people:spec.people,order:spec.journey.order,stops});
+  const expected=await verifyItinerary(page,community,input(spec.journey.stops));
+  const first=spec.journey.stops[0];
+  const adjusted={service:first.service,stayMinutes:first.stayMinutes+5};
+  await page.locator('[data-stay-for="'+first.service+'"]').fill(String(adjusted.stayMinutes));
+  await visualSettled(page);
+  const updated=await verifyItinerary(page,community,input([adjusted,...spec.journey.stops.slice(1)]));
+  const planMs=await page.evaluate(()=>{
+    const begin=performance.getEntriesByName('journey-plan-begin').at(-1);
+    const end=performance.getEntriesByName('journey-plan-end').at(-1);
+    return end.startTime-begin.startTime;
+  });
+  if(!(planMs>=0&&planMs<=1500)) throw new Error('行程规划响应过慢 '+planMs);
+  return {
+    status:expected.status,
+    order:expected.order,
+    finish:expected.finish,
+    conflict:expected.conflict?expected.conflict.kind:null,
+    legs:expectedLegs(expected).map(leg=>({...leg,arrive:leg.arrive===''?null:Number(leg.arrive),
+      start:leg.start===''?null:Number(leg.start),finish:leg.finish===''?null:Number(leg.finish),
+      window:leg.window||null,conflict:leg.conflict||null,
+      path:leg.path?leg.path.split(','):[]})),
+    adjusted:{stayMinutes:adjusted.stayMinutes,finish:updated.finish,
+      conflict:updated.conflict?updated.conflict.kind:null},
+  };
+}
+
 async function configure(context,page,spec) {
   const session=await context.newCDPSession(page);
   await session.send('Network.enable');
@@ -160,10 +232,12 @@ export async function examinePage(browser,directory,spec,sample) {
     const service=server.community.services.find(item=>item.id===spec.service);
     let route;
     let slots;
+    let journey;
     const views={home:firstGeometry};
     for(const action of spec.actions) {
       if(action==='route') route=await routeInteraction(page,spec,server.community,service);
       if(action==='slots') slots=await timetableInteraction(page,spec,server.community,service,route);
+      if(action==='journey') journey=await journeyInteraction(page,spec,server.community);
       views[action]=await geometry(page);
     }
     await visualSettled(page);
@@ -172,7 +246,8 @@ export async function examinePage(browser,directory,spec,sample) {
     return {
       schema:1,identity:server.manifest.identity,layout:server.manifest.layout,
       name:spec.name,sample,browser:browser.version(),origin:server.url,
-      trace:calculateTrace(raw,server.url,server.manifest,spec.actions),observed:{initial,search,route:route??null,slots:slots??null},
+      trace:calculateTrace(raw,server.url,server.manifest,spec.actions),
+      observed:{initial,search,route:route??null,slots:slots??null,journey:journey??null},
       views,
       requests:server.requests.map(item=>({
         path:item.path,status:item.status,length:item.length,elapsed:item.ended===null?null:item.ended-item.started,

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createCommunity,listServices,isOpen,parseClock,timeLabel,pointInDay,summarizeService} from '../domain/community.js';
 import {makeNetwork,findJourney,eligibleJourney,groupSteps} from '../domain/journey.js';
 import {verifyWindows,availableWindows,chooseWindow,groupByPart,nextWindow} from '../domain/appointments.js';
+import {planItinerary,conflictLabels} from '../domain/itinerary.js';
 
 test('synthetic directory is deterministic and scale changes only requested records',()=>{
   const base=createCommunity();
@@ -187,4 +188,134 @@ test('window input validation rejects schedule outside service and overbooking',
   assert.throws(()=>verifyWindows([{...first,remaining:-1}],services),/时段/);
   assert.throws(()=>verifyWindows([{...first,days:[0]}],services),/时段/);
   assert.throws(()=>verifyWindows(null,services),/缺少/);
+});
+
+test('itinerary chains legs from actual position and completion with waits carried forward',()=>{
+  const {graph,services,windows}=createCommunity();
+  const network=makeNetwork(graph);
+  const plan=planItinerary(network,services,windows,{day:1,minutes:630,from:'gate',mode:'walk',
+    stops:[{service:'help',stayMinutes:20},{service:'canteen',stayMinutes:30},{service:'exercise',stayMinutes:40}]});
+  assert.equal(plan.status,'ok');
+  assert.equal(plan.suggested,false);
+  assert.deepEqual(plan.order,['help','canteen','exercise']);
+  assert.deepEqual(plan.legs.map(leg=>leg.route.nodes.map(node=>node.id)),[
+    ['gate','lobby','hall','desk'],
+    ['desk','hall','meal'],
+    ['meal','hall','lift1','lift2','upper','therapy'],
+  ]);
+  assert.equal(plan.legs[0].arrive,37880);
+  assert.equal(plan.legs[0].window.id,'desk-am');
+  assert.equal(plan.legs[0].finish,39080);
+  assert.equal(plan.legs[1].depart,39080);
+  assert.equal(plan.legs[1].from,'desk');
+  assert.equal(plan.legs[1].window.id,'lunch-a');
+  assert.equal(plan.legs[1].start,39600);
+  assert.equal(plan.legs[1].wait,476);
+  assert.equal(plan.legs[2].depart,41400);
+  assert.equal(plan.legs[2].window.id,'therapy-pm');
+  assert.equal(plan.legs[2].start,50400);
+  assert.equal(plan.finish,52800);
+  assert.equal(plan.conflict,null);
+  assert.deepEqual(plan.remaining,[]);
+  for(let index=1;index<plan.legs.length;index++) {
+    assert.equal(plan.legs[index].depart,plan.legs[index-1].finish);
+    assert.equal(plan.legs[index].from,plan.legs[index-1].room);
+  }
+});
+
+test('suggested order avoids shorter-looking infeasible sequences and matches brute force',()=>{
+  const {graph,services,windows}=createCommunity();
+  const network=makeNetwork(graph);
+  const stops=[{service:'canteen',stayMinutes:30},{service:'help',stayMinutes:20},{service:'exercise',stayMinutes:40}];
+  const fixed=planItinerary(network,services,windows,{day:1,minutes:630,from:'gate',mode:'walk',stops});
+  assert.equal(fixed.status,'conflict');
+  assert.equal(fixed.conflict.kind,'window');
+  const suggested=planItinerary(network,services,windows,{day:1,minutes:630,from:'gate',mode:'walk',order:'suggest',stops});
+  assert.equal(suggested.status,'ok');
+  assert.equal(suggested.suggested,true);
+  assert.deepEqual(suggested.order,['help','canteen','exercise']);
+  assert.equal(suggested.finish,52800);
+  const five=[...stops,{service:'care',stayMinutes:20},{service:'parking',stayMinutes:10}];
+  five[2]={service:'exercise',stayMinutes:35};
+  const best=planItinerary(network,services,windows,{day:1,minutes:630,from:'gate',mode:'walk',order:'suggest',stops:five});
+  assert.equal(best.status,'ok');
+  assert.equal(best.finish,best.legs.at(-1).finish);
+  assert.deepEqual([...best.order].sort(),['canteen','care','exercise','help','parking']);
+  const permute=items=>items.length<2?[items]:items.flatMap((item,index)=>
+    permute([...items.slice(0,index),...items.slice(index+1)]).map(rest=>[item,...rest]));
+  const finishes=permute(five).map(candidate=>planItinerary(network,services,windows,
+    {day:1,minutes:630,from:'gate',mode:'walk',stops:candidate})).filter(result=>result.status==='ok')
+    .map(result=>result.finish);
+  assert.equal(best.finish,Math.min(...finishes));
+});
+
+test('itinerary flags window, closed, capacity, unreachable and inaccessible conflicts',()=>{
+  const {graph,services,windows}=createCommunity();
+  const network=makeNetwork(graph);
+  const tight=planItinerary(network,services,windows,{day:1,minutes:850,from:'gate',mode:'stepfree',
+    stops:[{service:'care',stayMinutes:30},{service:'exercise',stayMinutes:45}]});
+  assert.equal(tight.status,'conflict');
+  assert.equal(tight.conflict.kind,'window');
+  assert.equal(tight.conflict.index,1);
+  assert.equal(tight.legs[1].arrive,52992);
+  assert.ok(tight.legs[1].arrive<900*60);
+  assert.equal(tight.legs[1].conflict.message,conflictLabels.window);
+  const relaxed=planItinerary(network,services,windows,{day:1,minutes:850,from:'gate',mode:'stepfree',
+    stops:[{service:'care',stayMinutes:30},{service:'exercise',stayMinutes:15}]});
+  assert.equal(relaxed.status,'ok');
+  const late=planItinerary(network,services,windows,{day:1,minutes:800,from:'gate',mode:'walk',
+    stops:[{service:'canteen',stayMinutes:30},{service:'garden',stayMinutes:20}]});
+  assert.equal(late.conflict.kind,'closed');
+  assert.equal(late.conflict.index,0);
+  assert.deepEqual(late.remaining,['garden']);
+  const weekend=planItinerary(network,services,windows,{day:7,minutes:600,from:'gate',mode:'walk',
+    stops:[{service:'canteen',stayMinutes:30},{service:'care',stayMinutes:20}]});
+  assert.equal(weekend.conflict.kind,'closed');
+  const group=planItinerary(network,services,windows,{day:1,minutes:850,from:'gate',mode:'walk',people:12,
+    stops:[{service:'care',stayMinutes:20},{service:'exercise',stayMinutes:30}]});
+  assert.equal(group.conflict.kind,'capacity');
+  assert.deepEqual(group.remaining,['exercise']);
+  const alone=planItinerary(network,services,windows,{day:1,minutes:850,from:'gate',mode:'walk',
+    stops:[{service:'care',stayMinutes:20},{service:'exercise',stayMinutes:15}]});
+  assert.equal(alone.status,'ok');
+  const blocked=createCommunity({closedEdges:['edge-8']});
+  const cut=planItinerary(makeNetwork(blocked.graph),blocked.services,blocked.windows,
+    {day:1,minutes:630,from:'gate',mode:'stepfree',
+      stops:[{service:'canteen',stayMinutes:30},{service:'care',stayMinutes:30}]});
+  assert.equal(cut.status,'conflict');
+  assert.equal(cut.conflict.kind,'unreachable');
+  assert.equal(cut.legs[1].route.status,'unreachable');
+  assert.equal(cut.legs[1].arrive,null);
+  const stairsOnly=planItinerary(network,services,windows,{day:1,minutes:600,from:'gate',mode:'stepfree',
+    stops:[{service:'garden',stayMinutes:20},{service:'terrace',stayMinutes:15}]});
+  assert.equal(stairsOnly.conflict.kind,'inaccessible');
+  assert.equal(stairsOnly.legs[1].route,null);
+  const overstay=planItinerary(network,services,windows,{day:1,minutes:1180,from:'north',mode:'walk',
+    stops:[{service:'garden',stayMinutes:30},{service:'parking',stayMinutes:10}]});
+  assert.equal(overstay.conflict.kind,'window');
+});
+
+test('itinerary validates stops, party size, order mode and timing inputs',()=>{
+  const {graph,services,windows}=createCommunity();
+  const network=makeNetwork(graph);
+  const base={day:1,minutes:600,from:'gate',mode:'walk',
+    stops:[{service:'canteen',stayMinutes:30},{service:'help',stayMinutes:20}]};
+  assert.throws(()=>planItinerary(network,services,windows,{...base,stops:[{service:'canteen'}]}),/二至五项/);
+  assert.throws(()=>planItinerary(network,services,windows,{...base,stops:[
+    {service:'canteen'},{service:'help'},{service:'care'},{service:'garden'},{service:'parking'},{service:'exercise'},
+  ]}),/二至五项/);
+  assert.throws(()=>planItinerary(network,services,windows,{...base,stops:[{service:'canteen'},{service:'canteen'}]}),/服务/);
+  assert.throws(()=>planItinerary(network,services,windows,{...base,stops:[{service:'canteen'},{service:'missing'}]}),/服务/);
+  assert.throws(()=>planItinerary(network,services,windows,{...base,stops:[{service:'canteen',stayMinutes:4},{service:'help'}]}),/停留/);
+  assert.throws(()=>planItinerary(network,services,windows,{...base,stops:[{service:'canteen',stayMinutes:241},{service:'help'}]}),/停留/);
+  assert.throws(()=>planItinerary(network,services,windows,{...base,people:0}),/人数/);
+  assert.throws(()=>planItinerary(network,services,windows,{...base,order:'random'}),/顺序/);
+  assert.throws(()=>planItinerary(network,services,windows,{...base,mode:'bike'}),/方式/);
+  assert.throws(()=>planItinerary(network,services,windows,{...base,from:'roof'}),/入口/);
+  assert.throws(()=>planItinerary(network,services,windows,{...base,minutes:1440}),/日期/);
+  assert.throws(()=>planItinerary(null,services,windows,base),/路线图/);
+  const defaulted=planItinerary(network,services,windows,{day:1,minutes:600,from:'gate',
+    stops:[{service:'canteen'},{service:'parking'}]});
+  assert.equal(defaulted.mode,'walk');
+  assert.equal(defaulted.legs[0].stayMinutes,30);
 });

@@ -1,0 +1,165 @@
+便民导览发布性能验收
+预算通过
+
+eager 39b78062a5bd980cdb77cb5361e80f98be860fae4de4251fa1e0047ba07f698e
+  PASS initialGzip 10661.000 / 18000
+  PASS allScriptGzip 10661.000 / 35000
+desk-care Chromium 141.0.7390.37
+  PASS homeMs 70.900 / 7000
+  PASS searchMs 0.300 / 1500
+  PASS routeMs 27.700 / 3000
+  PASS slotsMs 22.300 / 3000
+  PASS homeTransfer 13119.000 / 600000
+  PASS blockingMs 0.000 / 1300
+  PASS cls 0.028 / 0.5
+small-meal Chromium 141.0.7390.37
+  PASS homeMs 263.200 / 7000
+  PASS searchMs 0.300 / 1500
+  PASS slotsMs 160.200 / 3000
+  PASS homeTransfer 13119.000 / 600000
+  PASS blockingMs 0.000 / 1300
+  PASS cls 0.470 / 0.5
+stair-alternative Chromium 141.0.7390.37
+  PASS homeMs 69.600 / 7000
+  PASS searchMs 0.300 / 1500
+  PASS routeMs 116.300 / 3000
+  PASS homeTransfer 13119.000 / 600000
+  PASS blockingMs 0.000 / 1300
+  PASS cls 0.146 / 0.5
+route-then-journey Chromium 141.0.7390.37
+  PASS homeMs 75.300 / 7000
+  PASS searchMs 0.400 / 1500
+  PASS routeMs 29.600 / 3000
+  PASS journeyMs 24.300 / 3000
+  PASS homeTransfer 13119.000 / 600000
+  PASS blockingMs 0.000 / 1300
+  PASS cls 0.040 / 0.5
+tight-evening Chromium 141.0.7390.37
+  PASS homeMs 75.100 / 7000
+  PASS searchMs 0.300 / 1500
+  PASS journeyMs 29.600 / 3000
+  PASS homeTransfer 13119.000 / 600000
+  PASS blockingMs 0.000 / 1300
+  PASS cls 0.040 / 0.5
+lift-out Chromium 141.0.7390.37
+  PASS homeMs 82.600 / 7000
+  PASS searchMs 0.300 / 1500
+  PASS journeyMs 30.800 / 3000
+  PASS homeTransfer 13119.000 / 600000
+  PASS blockingMs 0.000 / 1300
+  PASS cls 0.040 / 0.5
+group-therapy Chromium 141.0.7390.37
+  PASS homeMs 72.100 / 7000
+  PASS searchMs 0.300 / 1500
+  PASS journeyMs 29.200 / 3000
+  PASS homeTransfer 13119.000 / 600000
+  PASS blockingMs 0.000 / 1300
+  PASS cls 0.040 / 0.5
+
+lazy c32e38ae27347cdfcf1cdf2bbb211ef2148c1e43d3ff727f5aefb696070055a6
+  PASS initialGzip 3433.000 / 18000
+  PASS allScriptGzip 13716.000 / 35000
+desk-care Chromium 141.0.7390.37
+  PASS homeMs 73.400 / 7000
+  PASS searchMs 0.300 / 1500
+  PASS routeMs 55.200 / 3000
+  PASS slotsMs 34.800 / 3000
+  PASS homeTransfer 6745.000 / 600000
+  PASS blockingMs 0.000 / 1300
+  PASS cls 0.040 / 0.5
+small-meal Chromium 141.0.7390.37
+  PASS homeMs 251.500 / 7000
+  PASS searchMs 0.600 / 1500
+  PASS slotsMs 158.000 / 3000
+  PASS homeTransfer 6745.000 / 600000
+  PASS blockingMs 0.000 / 1300
+  PASS cls 0.470 / 0.5
+stair-alternative Chromium 141.0.7390.37
+  PASS homeMs 74.800 / 7000
+  PASS searchMs 0.500 / 1500
+  PASS routeMs 117.600 / 3000
+  PASS homeTransfer 6745.000 / 600000
+  PASS blockingMs 0.000 / 1300
+  PASS cls 0.146 / 0.5
+route-then-journey Chromium 141.0.7390.37
+  PASS homeMs 71.600 / 7000
+  PASS searchMs 0.200 / 1500
+  PASS routeMs 54.500 / 3000
+  PASS journeyMs 26.600 / 3000
+  PASS homeTransfer 6745.000 / 600000
+  PASS blockingMs 0.000 / 1300
+  PASS cls 0.040 / 0.5
+tight-evening Chromium 141.0.7390.37
+  PASS homeMs 72.000 / 7000
+  PASS searchMs 0.400 / 1500
+  PASS journeyMs 52.600 / 3000
+  PASS homeTransfer 6745.000 / 600000
+  PASS blockingMs 0.000 / 1300
+  PASS cls 0.040 / 0.5
+lift-out Chromium 141.0.7390.37
+  PASS homeMs 72.500 / 7000
+  PASS searchMs 0.300 / 1500
+  PASS journeyMs 55.000 / 3000
+  PASS homeTransfer 6745.000 / 600000
+  PASS blockingMs 0.000 / 1300
+  PASS cls 0.040 / 0.5
+group-therapy Chromium 141.0.7390.37
+  PASS homeMs 72.200 / 7000
+  PASS searchMs 0.300 / 1500
+  PASS journeyMs 50.900 / 3000
+  PASS homeTransfer 6745.000 / 600000
+  PASS blockingMs 0.000 / 1300
+  PASS cls 0.040 / 0.5
+
+候选减基准，首屏 gzip -7228 字节
+desk-care
+  homeMs 2.500
+  searchMs 0.000
+  routeMs 27.500
+  slotsMs 12.500
+  homeTransfer -6374.000
+  blockingMs 0.000
+  cls 0.012
+small-meal
+  homeMs -11.700
+  searchMs 0.300
+  slotsMs -2.200
+  homeTransfer -6374.000
+  blockingMs 0.000
+  cls 0.000
+stair-alternative
+  homeMs 5.200
+  searchMs 0.200
+  routeMs 1.300
+  homeTransfer -6374.000
+  blockingMs 0.000
+  cls 0.000
+route-then-journey
+  homeMs -3.700
+  searchMs -0.200
+  routeMs 24.900
+  journeyMs 2.300
+  homeTransfer -6374.000
+  blockingMs 0.000
+  cls 0.000
+tight-evening
+  homeMs -3.100
+  searchMs 0.100
+  journeyMs 23.000
+  homeTransfer -6374.000
+  blockingMs 0.000
+  cls 0.000
+lift-out
+  homeMs -10.100
+  searchMs 0.000
+  journeyMs 24.200
+  homeTransfer -6374.000
+  blockingMs 0.000
+  cls 0.000
+group-therapy
+  homeMs 0.100
+  searchMs 0.000
+  journeyMs 21.700
+  homeTransfer -6374.000
+  blockingMs 0.000
+  cls 0.000

@@ -37,14 +37,21 @@ test('real feature build has distinct script identity and accounts for shared de
   assert.ok(a.initialGzip<b.initialGzip);
   assert.ok(a.routeGzip>0);
   assert.ok(a.slotsGzip>0);
+  assert.ok(a.journeyGzip>0);
   assert.equal(b.routeGzip,0);
   assert.equal(b.slotsGzip,0);
+  assert.equal(b.journeyGzip,0);
   assert.equal(b.initialGzip,b.allScriptGzip);
   assert.ok(featureAssets(lazy,'route').has(lazy.features.route));
   assert.ok(featureAssets(lazy,'slots').has(lazy.features.slots));
+  assert.ok(featureAssets(lazy,'journey').has(lazy.features.journey));
   assert.ok(!featureAssets(lazy,'route').has(lazy.features.slots));
+  assert.ok(!featureAssets(lazy,'route').has(lazy.features.journey));
   assert.ok(!staticClosure(lazy,lazy.entrance).has(lazy.features.route));
-  assert.equal(a.allScriptGzip,a.initialGzip+a.routeGzip+a.slotsGzip-a.sharedDeferredGzip);
+  assert.ok(!staticClosure(lazy,lazy.entrance).has(lazy.features.journey));
+  const deferred=new Set([...a.route,...a.slots,...a.journey]);
+  assert.equal(a.allScriptGzip,a.initialGzip+a.deferredGzip);
+  assert.equal(a.deferredGzip,[...deferred].reduce((sum,name)=>sum+lazy.assets[name].gzip,0));
   assert.deepEqual(await loadGuide(path.join(dir,'lazy')),lazy);
   assert.deepEqual(await loadGuide(path.join(dir,'eager')),eager);
   const html=await fs.readFile(path.join(dir,'lazy','index.html'),'utf8');
@@ -118,6 +125,9 @@ test('directory graph and slots honour independent service contracts and measure
     const list=JSON.parse(slots.body);
     assert.ok(list.length>0&&list.every(item=>item.service==='care'));
     assert.equal(server.requests[2].length,slots.body.length);
+    const bulk=await request(server.url+'/data/windows');
+    assert.deepEqual(JSON.parse(bulk.body),server.community.windows);
+    assert.equal(server.requests[3].length,bulk.body.length);
     assert.ok(server.requests[1].ended-server.requests[1].started>=45);
     assert.ok(server.requests[2].ended-server.requests[2].started>=35);
     const empty=await request(server.url+'/data/windows/extra-1');
@@ -142,9 +152,22 @@ test('scenario validation specifies real browser bounds with ordered features',(
   assert.equal(spec.cpu,1);
   assert.deepEqual(spec.actions,['slots']);
   assert.equal(spec.people,1);
+  assert.equal(spec.journey,null);
+  const trip=scenario({name:'trip',actions:['journey'],
+    journey:{order:'suggest',stops:[{service:'canteen'},{service:'help',stayMinutes:15}]}});
+  assert.deepEqual(trip.journey,{order:'suggest',stops:[
+    {service:'canteen',stayMinutes:30},{service:'help',stayMinutes:15},
+  ]});
   assert.throws(()=>scenario({...spec,service:'missing'}),/轨迹/);
   assert.throws(()=>scenario({...spec,actions:['slots','route']}),/先规划/);
   assert.throws(()=>scenario({...spec,actions:['route','route']}),/轨迹/);
+  assert.throws(()=>scenario({...spec,actions:['journey']}),/停靠/);
+  assert.throws(()=>scenario({...trip,journey:{stops:[{service:'canteen'}]}}),/停靠/);
+  assert.throws(()=>scenario({...trip,journey:{stops:[{service:'canteen'},{service:'canteen'}]}}),/停靠/);
+  assert.throws(()=>scenario({...trip,journey:{stops:[{service:'canteen'},{service:'missing'}]}}),/停靠/);
+  assert.throws(()=>scenario({...trip,journey:{stops:[{service:'canteen',stayMinutes:3},{service:'help'}]}}),/stayMinutes/);
+  assert.throws(()=>scenario({...trip,journey:{order:'random',stops:[{service:'canteen'},{service:'help'}]}}),/顺序/);
+  assert.throws(()=>scenario({...spec,journey:{stops:[{service:'canteen'},{service:'help'}]}}),/行程功能/);
   assert.throws(()=>scenario({...spec,day:8}),/日期/);
   assert.throws(()=>scenario({...spec,cpu:10}),/工况/);
   assert.throws(()=>scenario({...spec,width:100}),/工况/);

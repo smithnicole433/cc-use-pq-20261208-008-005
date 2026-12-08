@@ -15,8 +15,22 @@ const state={
   service:null,
   feature:null,
   route:null,
+  graph:null,
+  windows:null,
   generation:0,
 };
+
+const journeyView=document.getElementById('journey-view');
+
+function loadGraph() {
+  if (!state.graph) state.graph=getJson('/data/graph');
+  return state.graph;
+}
+
+function loadWindows() {
+  if (!state.windows) state.windows=getJson('/data/windows');
+  return state.windows;
+}
 
 const day=select(Array.from({length:7},(_,i)=>({value:i+1,label:'周'+['一','二','三','四','五','六','日'][i]})),'day',1);
 const clock=make('input','',{type:'time',id:'clock',value:'10:00'});
@@ -84,7 +98,7 @@ function selectService(id) {
 
 async function displayFeature(feature) {
   const service=state.service;
-  if (!service) return;
+  if (feature!=='journey'&&!service) return;
   const generation=++state.generation;
   state.feature=feature;
   panel.hidden=false;
@@ -95,7 +109,7 @@ async function displayFeature(feature) {
     if (feature==='route') {
       const [module,graph]=await Promise.all([
         import('./features/wayfinding.js'),
-        getJson('/data/graph'),
+        loadGraph(),
       ]);
       if (state.generation!==generation) return;
       module.mountWayfinding(panel,{service,criteria:state.criteria,graph,onCalculated(result){state.route=result;}});
@@ -107,6 +121,15 @@ async function displayFeature(feature) {
       if (state.generation!==generation) return;
       module.mountTimetable(panel,{service,criteria:state.criteria,windows,
         travelSeconds:state.route?.status==='reachable'?state.route.seconds:null});
+    } else if (feature==='journey') {
+      title.textContent='行程规划';
+      const [module,graph,windows]=await Promise.all([
+        import('./features/itinerary.js'),
+        loadGraph(),
+        loadWindows(),
+      ]);
+      if (state.generation!==generation) return;
+      module.mountItinerary(panel,{services:state.services,criteria:state.criteria,graph,windows});
     } else throw new Error('未知服务功能');
     panel.dataset.ready='true';
     marker(feature+'-load-end');
@@ -145,12 +168,18 @@ controls.addEventListener('click',event=>{
   else if (action==='close-view') closeFeature();
 });
 
+journeyView.addEventListener('click',()=>{
+  if (state.feature==='journey') closeFeature();
+  else void displayFeature('journey');
+});
+
 async function boot() {
   marker('guide-begin');
   try {
     const data=await getJson('/data/services');
     state.services=data.services;
     drawCards();
+    journeyView.hidden=false;
     document.body.dataset.ready='true';
     setStatus('服务信息已载入');
     marker('guide-ready');

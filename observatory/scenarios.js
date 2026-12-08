@@ -14,9 +14,10 @@ export function scenario(raw) {
   const service=raw.service??'care';
   const actions=raw.actions??['route','slots'];
   if(!validFacilities.has(service)||!Array.isArray(actions)||!actions.length||
-      actions.some(action=>!['route','slots'].includes(action))||
+      actions.some(action=>!['route','slots','journey'].includes(action))||
       new Set(actions).size!==actions.length) throw new Error('无效功能轨迹');
-  if(actions.includes('route')&&actions.includes('slots')&&actions[0]!=='route') {
+  if(actions.includes('route')&&actions.includes('slots')&&
+      actions.indexOf('route')>actions.indexOf('slots')) {
     throw new Error('组合轨迹需先规划路线');
   }
   const day=raw.day??1, minutes=raw.minutes??600;
@@ -30,8 +31,24 @@ export function scenario(raw) {
   const closedEdges=raw.closedEdges??[];
   if(!Array.isArray(closedEdges)||new Set(closedEdges).size!==closedEdges.length) throw new Error('无效关闭通道');
   createCommunity({closedEdges});
+  let journey=null;
+  if(actions.includes('journey')) {
+    const plan=raw.journey;
+    if(!plan||!Array.isArray(plan.stops)||plan.stops.length<2||plan.stops.length>5) {
+      throw new Error('无效行程停靠');
+    }
+    const ids=new Set();
+    const stops=plan.stops.map(stop=>{
+      if(!stop||!validFacilities.has(stop.service)||ids.has(stop.service)) throw new Error('无效行程停靠');
+      ids.add(stop.service);
+      return {service:stop.service,stayMinutes:bounded(stop.stayMinutes??30,5,240,'stayMinutes')};
+    });
+    const order=plan.order??'fixed';
+    if(!['fixed','suggest'].includes(order)) throw new Error('无效行程顺序');
+    journey={stops,order};
+  } else if(raw.journey) throw new Error('行程参数需配合行程功能');
   return {
-    name:raw.name,service,actions:[...actions],day,minutes,mode,from,category,closedEdges:[...closedEdges],
+    name:raw.name,service,actions:[...actions],day,minutes,mode,from,category,closedEdges:[...closedEdges],journey,
     extra:bounded(raw.extra??0,0,500, 'extra'),
     people:bounded(raw.people??1,1,12,'people'),
     samples:bounded(raw.samples??1,1,5,'samples'),
@@ -60,4 +77,14 @@ export const defaultScenarios=[
     cpu:3,latency:65,throughput:3000,windowsDelay:150,samples:1,minutes:620},
   {name:'stair-alternative',service:'care',mode:'stepfree',actions:['route'],closedEdges:['edge-8'],
     graphDelay:100,width:390,height:800,samples:1},
+  {name:'route-then-journey',service:'canteen',actions:['route','journey'],minutes:630,mode:'walk',
+    journey:{order:'suggest',stops:[
+      {service:'help',stayMinutes:20},{service:'canteen',stayMinutes:30},{service:'exercise',stayMinutes:40},
+    ]},samples:1},
+  {name:'tight-evening',service:'exercise',actions:['journey'],minutes:850,mode:'stepfree',
+    journey:{stops:[{service:'care',stayMinutes:30},{service:'exercise',stayMinutes:45}]},samples:1},
+  {name:'lift-out',service:'care',actions:['journey'],minutes:630,mode:'stepfree',closedEdges:['edge-8'],
+    journey:{stops:[{service:'canteen',stayMinutes:30},{service:'care',stayMinutes:30}]},samples:1},
+  {name:'group-therapy',service:'exercise',actions:['journey'],minutes:850,people:12,
+    journey:{stops:[{service:'care',stayMinutes:20},{service:'exercise',stayMinutes:30}]},samples:1},
 ];
